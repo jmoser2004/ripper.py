@@ -11,6 +11,8 @@ MOVIES_DIR = Path("/srv/media/movies")
 # TINFO attribute codes
 DURATION, SIZE, FILENAME = 9, 10, 27
 
+LABEL_WIDTH = 30  # columns reserved for phase names beside the progress bars
+
 
 def makemkv(*args):
     """Run makemkvcon in robot mode, yielding (message type, fields) per line."""
@@ -28,7 +30,9 @@ def draw_progress(label, fraction):
     # Writing in the last column can wrap the line, which would break "\r".
     width = shutil.get_terminal_size().columns - 1
     percent = f" {fraction:4.0%}"
-    label = label[: width // 2]
+    # Pad labels to the same width so stacked bars line up.
+    label_width = min(LABEL_WIDTH, width // 2)
+    label = label[:label_width].ljust(label_width)
     bar_width = min(40, width - len(label) - len(percent) - 3)
     bar = ""
     if bar_width > 0:
@@ -51,7 +55,7 @@ def scan():
 
 
 def rip(title, dest):
-    """Rip a title into dest, showing progress for each phase."""
+    """Rip a title into dest, stacking one progress bar per phase."""
     label = "Starting"
     drawn = False
     try:
@@ -59,6 +63,9 @@ def rip(title, dest):
             "--progress=-same", "mkv", f"dev:{DEVICE}", str(title), str(dest)
         ):
             if kind == "PRGT":  # a new phase; progress restarts from 0
+                if drawn and fields[2] != label:
+                    print()  # keep the finished bar and start a new one below
+                    drawn = False
                 label = fields[2]
             elif kind == "PRGV":
                 _, total, maximum = map(int, fields)
