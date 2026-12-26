@@ -73,7 +73,7 @@ def scan():
 
 def rip(title, dest):
     """Rip a title into dest, stacking one progress bar per phase."""
-    label = "Starting"
+    label = None  # current phase, once MakeMKV has announced one
     start = time.monotonic()
     fraction = None  # progress of the current phase, once its bar is drawn
 
@@ -94,9 +94,11 @@ def rip(title, dest):
                 label = fields[2]
                 start = time.monotonic()
                 fraction = None
-            elif kind == "PRGV":
+            elif kind == "PRGV" and label is not None:
                 _, total, maximum = map(int, fields)
-                fraction = total / maximum
+                # MakeMKV resets progress to 0 before announcing the next phase,
+                # so never let the current phase's bar go backwards.
+                fraction = max(fraction or 0, total / maximum)
                 elapsed = time.monotonic() - start
                 draw_progress(label, fraction, time_left(elapsed, fraction))
     finally:
