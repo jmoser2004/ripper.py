@@ -3,6 +3,8 @@ import csv
 import shutil
 import subprocess
 import tempfile
+import time
+from datetime import timedelta
 from pathlib import Path
 
 DEVICE = "/dev/sr0"
@@ -12,6 +14,8 @@ MOVIES_DIR = Path("/srv/media/movies")
 DURATION, SIZE, FILENAME = 9, 10, 27
 
 LABEL_WIDTH = 30  # columns reserved for phase names beside the progress bars
+TIME_WIDTH = len(" 0:00:00 left")
+MIN_ESTIMATE_SECONDS = 5  # earlier estimates are too erratic to show
 
 
 def makemkv(*args):
@@ -25,15 +29,28 @@ def makemkv(*args):
                 yield kind, next(csv.reader([rest], escapechar="\\"), [])
 
 
-def draw_progress(label, fraction):
+def time_left(elapsed, fraction):
+    """Estimate a phase's remaining time from its average speed so far."""
+    if elapsed < MIN_ESTIMATE_SECONDS or fraction <= 0:
+        return ""
+    remaining = elapsed * (1 - fraction) / fraction
+    return f"{timedelta(seconds=round(remaining))} left"
+
+
+def draw_progress(label, fraction, time_text):
     """Redraw the progress bar in place, always fitting on one terminal line."""
     # Writing in the last column can wrap the line, which would break "\r".
     width = shutil.get_terminal_size().columns - 1
-    percent = f" {fraction:4.0%}"
     # Pad labels to the same width so stacked bars line up.
     label_width = min(LABEL_WIDTH, width // 2)
     label = label[:label_width].ljust(label_width)
-    bar_width = min(40, width - len(label) - len(percent) - 3)
+    percent = f" {fraction:4.0%}"
+    bar_space = width - len(label) - len(percent) - len(" []")
+    # Show the time only if that still leaves room for a useful bar.
+    if bar_space - TIME_WIDTH >= 10:
+        bar_space -= TIME_WIDTH
+        percent += f" {time_text}"
+    bar_width = min(40, bar_space)
     bar = ""
     if bar_width > 0:
         filled = int(bar_width * fraction)
@@ -57,23 +74,33 @@ def scan():
 def rip(title, dest):
     """Rip a title into dest, stacking one progress bar per phase."""
     label = "Starting"
-    drawn = False
+    start = time.monotonic()
+    fraction = None  # progress of the current phase, once its bar is drawn
+
+    def finish_bar():
+        """Swap the bar's estimate for the time taken and move below it."""
+        if fraction is not None:
+            elapsed = timedelta(seconds=round(time.monotonic() - start))
+            draw_progress(label, fraction, str(elapsed))
+            print()
+
     try:
         for kind, fields in makemkv(
             "--progress=-same", "mkv", f"dev:{DEVICE}", str(title), str(dest)
         ):
-            if kind == "PRGT":  # a new phase; progress restarts from 0
-                if drawn and fields[2] != label:
-                    print()  # keep the finished bar and start a new one below
-                    drawn = False
+            if kind == "PRGT" and fields[2] != label:
+                # A new phase; progress restarts from 0.
+                finish_bar()
                 label = fields[2]
+                start = time.monotonic()
+                fraction = None
             elif kind == "PRGV":
                 _, total, maximum = map(int, fields)
-                draw_progress(label, total / maximum)
-                drawn = True
+                fraction = total / maximum
+                elapsed = time.monotonic() - start
+                draw_progress(label, fraction, time_left(elapsed, fraction))
     finally:
-        if drawn:
-            print()
+        finish_bar()
 
 
 def choose_title(titles):
