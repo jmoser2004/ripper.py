@@ -48,5 +48,5 @@ if target.exists():
 
 files[0].rename(target)
 tmp.rmdir()
-subprocess.run(["eject"m "/dev/sr0"])
+subprocess.run(["eject", "/dev/sr0"])
 print(f"\nDone: {target}")
