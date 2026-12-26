@@ -24,7 +24,7 @@ def rip(title, name, year):
     Path(f"/srv/media/movies/{name} ({year})").mkdir(exist_ok=True)
     tmp = Path(tempfile.mkdtemp(dir=f"/srv/media/movies/{name} ({year})"))
     proc = subprocess.Popen(
-        ["makemkvcon", "-r", "--progress=-same", "mkv", "dev:/dev/sr0", str(title), str(tmp),]
+        ["makemkvcon", "-r", "--progress=-same", "mkv", "dev:/dev/sr0", str(title), str(tmp)],
         stdout=subprocess.PIPE, text=True,
     )
     for line in proc.stdout:
